@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.1 - 2026-12-31
+
+- Show the real profile picker, installation command and everyday shortcuts at the top of the package page.
+- Add a Chinese setup guide and separate command, provider and development references. Launcher behavior is unchanged.
+
 ## 3.0.0 - 2026-12-31
 
 - Launch with Enter, change the selected model with → and open actions with Tab. Every letter starts a search, including j, k and q. Use ↑ and ↓ to move and Esc to quit. A fresh installation opens the service picker.

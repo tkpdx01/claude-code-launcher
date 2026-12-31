@@ -1,6 +1,6 @@
 {
   "name": "@tkpdx01/ccc",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Switch models and profiles for Claude Code and Codex with cloud and local presets",
   "main": "dist/ccc.js",
   "bin": {
