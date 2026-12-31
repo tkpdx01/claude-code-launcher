@@ -1,7 +1,7 @@
 {
   "name": "@tkpdx01/ccc",
-  "version": "2.6.0",
-  "description": "A compact, recoverable Claude Code and Codex profile launcher with zero runtime dependencies",
+  "version": "3.0.0",
+  "description": "Switch models and profiles for Claude Code and Codex with cloud and local presets",
   "main": "dist/ccc.js",
   "bin": {
     "ccc": "dist/ccc.js"
@@ -28,7 +28,10 @@
     "settings",
     "launcher",
     "profile",
-    "anthropic"
+    "anthropic",
+    "deepseek",
+    "ollama",
+    "qwen"
   ],
   "author": "tkpdx01",
   "license": "MIT",

@@ -48,7 +48,7 @@ export async function restoreCommand(args) {
     }
     id = await select(t('recovery.select'), records.map((r) => ({
       name: r.id, description: r.names?.join(', ') || r.entries.map((e) => e.target).join(', '), value: r.id,
-    })));
+    })), 0, { back: true, typeAll: true, compact: true, hint: t('ui.choose') });
   }
   const { manifest } = readRecovery(id);
   for (const entry of manifest.entries) console.log(`  ~/${entry.target}`);

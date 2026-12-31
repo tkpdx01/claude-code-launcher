@@ -1,47 +1,46 @@
-import { panel, typeTag, pad, section } from '../ui.js';
+import { panel, profileLabel, pad, section } from '../ui.js';
 import * as store from '../store.js';
 import { t } from '../i18n.js';
 import { cyan, gray, yellow, white, bold } from '../color.js';
 import { selectProfile } from './shared.js';
+import { displayUrl } from '../providers.js';
 import { scanToml } from '../toml.js';
 
 const sensitive = /key|token|secret|password|authorization|headers|cookie/i;
 function redact(value) {
   if (Array.isArray(value)) return value.map(redact);
+  if (typeof value === 'string' && /^https?:\/\//i.test(value)) return displayUrl(value);
   if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, sensitive.test(key) ? '••••••••' : redact(item)]));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, sensitive.test(key) ? '********' : redact(item)]));
 }
 
 function redactToml(text) {
   const { lines, eol, entries } = scanToml(text);
   for (const entry of entries.reverse()) {
-    if (entry.path.some((key) => sensitive.test(key))) lines.splice(entry.start, entry.end - entry.start, `${entry.prefix}= "••••••••"`);
+    if (entry.path.some((key) => sensitive.test(key))) lines.splice(entry.start, entry.end - entry.start, `${entry.prefix}= "********"`);
   }
-  return lines.join(eol);
+  return lines.join(eol).replace(/https?:\/\/[^\s"'<>]+/ig, displayUrl);
 }
 
 function maskKey(key) {
   if (!key) return t('common.not_set');
-  return key.length > 12 ? key.slice(0, 4) + '…' + key.slice(-4) : '••••••••';
+  return '********';
 }
 
 export async function showCommand(args) {
   const profileInfo = await selectProfile(args, 'pick.show');
 
   const isCodex = profileInfo.type === 'codex';
-  const profile = isCodex ? store.readCodexProfile(profileInfo.name) : store.readClaudeProfile(profileInfo.name);
-  const credentials = isCodex
-    ? store.getCodexCredentials(profileInfo.name)
-    : { apiKey: profile?.apiKey || '', apiUrl: profile?.apiUrl || '' };
-  console.log('\n' + panel([typeTag(profileInfo.type)], { title: `${bold(profileInfo.name)}` }));
+  const { profile, url, current, preset } = store.inspectProfile(profileInfo);
+  console.log('\n' + panel([profileLabel({ type: profileInfo.type, provider: preset.id })], { title: bold(profileInfo.name) }));
   console.log();
 
   const fields = [
-    [t('ui.endpoint'), credentials.baseUrl || credentials.apiUrl || t('common.not_set')],
-    ['API Key', yellow(maskKey(credentials.apiKey))],
-    ['Model', credentials.model || profile?.model || profile?.settings?.model || t('common.default')],
+    [t('ui.endpoint'), displayUrl(url) || t('common.not_set')],
+    ['API Key', yellow(maskKey(profile.apiKey))],
+    [t('ui.model'), current || t('common.default')],
   ];
-  if (isCodex) fields.push(['CODEX_HOME', store.getCodexProfileDir(profileInfo.name)]);
+  if (isCodex && profile.configToml !== undefined) fields.push(['CODEX_HOME', store.getCodexProfileDir(profileInfo.name)]);
   for (const [label, value] of fields) console.log(`  ${pad(gray(label), 15)} ${white(value)}`);
 
   if (isCodex && profile?.configToml) {
@@ -51,7 +50,7 @@ export async function showCommand(args) {
   if (profile?.env && Object.keys(profile.env).length > 0) {
     section(t('show.extra_env'));
     for (const [key, value] of Object.entries(profile.env)) {
-      const display = sensitive.test(key) ? maskKey(String(value)) : value;
+      const display = sensitive.test(key) ? maskKey(String(value)) : redact(value);
       console.log(`  ${cyan(key)}  ${gray(display)}`);
     }
   }

@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.0.0 - 2026-12-31
+
+- Launch with Enter, change the selected model with → and open actions with Tab. Every letter starts a search, including j, k and q. Use ↑ and ↓ to move and Esc to quit. A fresh installation opens the service picker.
+- Create profiles with `ccc new [name] --preset <id> [--model <id>]`. Run `ccc new --list` for all 15 presets, including DeepSeek, GLM, Kimi, MiniMax, Qwen, Ollama and LM Studio.
+- Default new DeepSeek profiles to `deepseek-flash` and use the appropriate Claude Code or Codex endpoint. Existing models stay in place until you switch them.
+- Change a single field or run `ccc edit <name> --model <id>`. Changing an endpoint now requires a fresh key, including in piped workflows.
+- Echo typed and pasted API keys as asterisks and hide credentials embedded in endpoint previews. Keep the previous key by submitting an empty edit.
+- Show local model discoveries before examples. Remote discovery for custom Codex endpoints is opt-in.
+- Separate the command router, terminal rendering, profile storage and launch lifecycle. Batch search input, avoid directory scans on direct launches and keep profile inspection read-only.
+
+## 2.6.0 - 2026-11-06
+
+- Open the profile picker directly, remember a default and support keyboard shortcuts.
+- Preserve Codex sessions on rename and add recoverable cleanup and global settings changes.
+- Mask credentials, write files atomically and ship a single bundled executable.
+
 ## 2.5.0 - 2026-09-13
 
 ### Features

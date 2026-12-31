@@ -1,34 +1,34 @@
-// Environment variable management for child processes
-
 import { applyAnyRouterEnv } from './anyrouter.js';
 import { isModelOverrideKey } from './model-keys.js';
+import { claudeEndpoint, providerFor } from './providers.js';
 
-// Shared by runtime settings, apply, and the child process environment.
+// The child and its private settings must agree, including model aliases.
 export function getClaudeProfileEnv(profile) {
-  const env = { ...profile.settings?.env };
-
-  // Inject profile-level env vars
-  if (profile.apiKey) env.ANTHROPIC_AUTH_TOKEN = profile.apiKey;
-  if (profile.apiUrl) env.ANTHROPIC_BASE_URL = profile.apiUrl;
-
-  // Disable telemetry (granular, avoids blocking GrowthBook feature flags)
-  env.DISABLE_TELEMETRY = '1';
-  env.DISABLE_ERROR_REPORTING = '1';
-  env.DISABLE_AUTOUPDATER = '1';
-  env.DISABLE_BUG_COMMAND = '1';
-
-  if (profile.type === 'deepseek' && profile.model && env.ANTHROPIC_MODEL === undefined) {
-    env.ANTHROPIC_MODEL = profile.model;
+  const url = claudeEndpoint(profile);
+  const provider = providerFor(profile.type, url);
+  const auth = profile.auth === 'ANTHROPIC_API_KEY' ? profile.auth : provider.auth || 'ANTHROPIC_AUTH_TOKEN';
+  const env = {
+    ...profile.settings?.env,
+    DISABLE_TELEMETRY: '1',
+    DISABLE_ERROR_REPORTING: '1',
+    DISABLE_AUTOUPDATER: '1',
+    DISABLE_BUG_COMMAND: '1',
+    ...(url && { ANTHROPIC_BASE_URL: url }),
+    // Never send a second, inherited credential to a new endpoint.
+    ...(profile.apiKey && { ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', [auth]: profile.apiKey }),
+    ...profile.env,
+  };
+  if (profile.model) env.ANTHROPIC_MODEL ??= profile.model;
+  if (!provider.custom && env.ANTHROPIC_MODEL && url.replace(/\/+$/, '') === provider.url.replace(/\/+$/, '')) {
+    for (const role of ['FABLE', 'OPUS', 'SONNET', 'HAIKU']) {
+      env[`ANTHROPIC_DEFAULT_${role}_MODEL`] ??= env.ANTHROPIC_MODEL;
+    }
+    env.CLAUDE_CODE_SUBAGENT_MODEL ??= env.ANTHROPIC_MODEL;
   }
-
-  // Overlay after profile.env so custom headers are kept and the 1M beta can still be appended.
-  return applyAnyRouterEnv(profile.apiUrl, { ...env, ...profile.env });
+  return applyAnyRouterEnv(url, env);
 }
 
-// Build child process env for Claude launch.
-// Injects profile env, strips model overrides not in profile.
-export function buildClaudeEnv(profile) {
-  const profileEnv = getClaudeProfileEnv(profile);
+export function buildClaudeEnv(profile, profileEnv = getClaudeProfileEnv(profile)) {
   const env = { ...process.env, ...profileEnv };
 
   // Override model env vars with empty string (not delete!) so process env

@@ -1,6 +1,7 @@
 // Small terminal layout primitives. No fonts, themes, or packages to install.
-import { bold, cyan, green, blue, magenta, gray, yellow, red, dim, accent } from './color.js';
+import { bold, cyan, green, blue, magenta, gray, yellow, red, dim } from './color.js';
 import { t } from './i18n.js';
+import { getPreset } from './providers.js';
 
 const sgr = /\x1b\[[0-9;]*m/g;
 // Printable ASCII with no escape codes: one cell per character, no segmentation needed.
@@ -91,10 +92,29 @@ export function typeTag(type) {
   return color(`● ${typeLabel(type)}`);
 }
 
-export function profileChoice(profile, index) {
+export function profileLabel(profile) {
+  const preset = getPreset(profile.provider);
+  if (!preset || preset.custom) return typeLabel(profile.type);
+  return preset.label + (preset.codex ? ' / Codex' : '');
+}
+
+export function profileChoices(rows, favorite) {
+  const labels = new Set(rows.map(profileLabel));
+  const size = Math.max(...[...labels].map(width), 0) + 3;
+  return rows.map((row, index) => profileChoice(row, index, row.name === favorite, size));
+}
+
+function profileChoice(profile, index, favorite, size) {
+  const provider = getPreset(profile.provider);
+  const color = provider?.local ? green : provider && !provider.custom ? blue : TYPE_COLORS[profile.type] || magenta;
+  const model = profile.invalid ? t('ui.invalid') : profile.model;
+  const prefix = gray(String(index + 1).padStart(2)) + '  ';
+  const label = color(profileLabel(profile));
   return {
-    name: `${index === undefined ? '' : gray(String(index + 1).padStart(2)) + '  '}${bold(profile.name)}`,
-    description: typeTag(profile.type),
+    name: prefix + bold(profile.name) + (favorite ? yellow(' ★') : ''),
+    description: model ? pad(label, size) + gray(model) : label,
+    detail: model ? label + ' · ' + model : label,
+    searchText: [provider?.terms, provider?.id, profile.type, profile.model].filter(Boolean).join(' '),
     value: profile,
   };
 }
@@ -118,18 +138,6 @@ export function panel(lines, { title = '', meta = '' } = {}) {
   ].join('\n');
 }
 
-export function brandHeader(version, profiles) {
-  const counts = ['claude', 'codex', 'deepseek'].map((type) => {
-    const count = profiles.filter((p) => p.type === type).length;
-    return count ? `${typeTag(type)} ${bold(count)}` : '';
-  }).filter(Boolean).join(gray('   ·   '));
-  const size = columns();
-  const title = `${accent('◈')}  ${bold('CCC')}`;
-  const meta = gray(`v${version}`);
-  const heading = size > 24 ? pad(title, size - width(meta)) + meta : clip(title, size);
-  return `  ${heading}\n  ${clip(counts || dim(t('menu.empty')), size)}\n`;
-}
-
 export function section(title, meta = '') {
   const size = columns();
   const label = `${bold(cyan(title))}${meta ? gray(`  ${meta}`) : ''}`;
@@ -148,10 +156,4 @@ export function status(kind, message, detail = '') {
   write(`\n  ${color(symbol)} ${bold(message)}`);
   if (detail) write(`    ${gray(detail)}`);
   write();
-}
-
-// Print a one-line error and stop; commands use this for user-facing validation failures.
-export function fail(message, code = 1) {
-  console.error(red(message));
-  process.exit(code);
 }

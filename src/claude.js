@@ -5,12 +5,9 @@ import os from 'os';
 import path from 'path';
 import { TMP_DIR } from './config.js';
 import { readClaudeSettings, mergeClaudeSettings } from './claude-settings.js';
-import { buildClaudeEnv } from './env.js';
+import { buildClaudeEnv, getClaudeProfileEnv } from './env.js';
 import * as store from './store.js';
-import { red } from './color.js';
 import { t } from './i18n.js';
-import { spawnCli, superviseCli } from './spawn.js';
-import { status, fail } from './ui.js';
 
 // Detect ccline at runtime — only set if binary exists
 function detectCcline() {
@@ -45,10 +42,9 @@ function writeTempSettings(profileName, settings) {
   }
 }
 
-export function launchClaude(profileName, dangerouslySkipPermissions = false, extraArgs = []) {
-  const profile = store.readClaudeProfile(profileName);
-  if (!profile) fail(t('common.not_exist', { name: profileName }));
-  if (!profile.apiKey) fail(`${t('common.apikey_required')}\n  → ccc edit ${profileName}`);
+export function prepareClaude(profileName, dangerouslySkipPermissions = false, extraArgs = [], profile = store.readClaudeProfile(profileName)) {
+  if (!profile) throw new Error(t('common.not_exist', { name: profileName }));
+  if (!profile.apiKey) throw new Error(`${t('common.apikey_required')}\n  → ccc edit ${profileName}`);
 
   const isDeepseek = profile.type === 'deepseek';
 
@@ -56,7 +52,8 @@ export function launchClaude(profileName, dangerouslySkipPermissions = false, ex
   const main = readClaudeSettings();
 
   // Merge profile overrides and credentials into a new settings object.
-  const merged = mergeClaudeSettings(main, profile);
+  const profileEnv = getClaudeProfileEnv(profile);
+  const merged = mergeClaudeSettings(main, profile, { profileEnv });
 
   // Runtime ccline detection — only if user hasn't set statusLine.
   if (!merged.statusLine) {
@@ -77,31 +74,10 @@ export function launchClaude(profileName, dangerouslySkipPermissions = false, ex
     merged.permissions.defaultMode = 'bypassPermissions';
   }
 
-  // Write private settings for this launch only.
+  const env = buildClaudeEnv(profile, profileEnv);
   const { tmpPath, cleanup } = writeTempSettings(profileName, merged);
-
-  // Credentials also go through the process environment for priority.
-  const childEnv = buildClaudeEnv(profile);
-
   const args = ['--settings', tmpPath];
   if (dangerouslySkipPermissions) args.push('--dangerously-skip-permissions');
   args.push(...extraArgs);
-
-  const launchKey = isDeepseek ? 'launch.deepseek' : 'launch.claude';
-  const detail = [
-    dangerouslySkipPermissions ? t('launch.full_access') : '',
-    t('launch.cmd_claude', { args: args.join(' ') }),
-  ].filter(Boolean).join('\n    ');
-  status('launch', t(launchKey, { name: profileName }), detail);
-
-  try {
-    const child = spawnCli('claude', args, { stdio: 'inherit', env: childEnv });
-    superviseCli(child, {
-      cleanup,
-      onError: (err) => console.error(red(t('launch.failed', { msg: err.message }))),
-    });
-  } catch (err) {
-    cleanup();
-    throw err;
-  }
+  return { command: 'claude', args, env, cleanup, label: isDeepseek ? 'launch.deepseek' : 'launch.claude' };
 }

@@ -69,10 +69,11 @@ export function scanToml(text) {
   return { lines, eol, entries, sections };
 }
 
-const samePath = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const samePath = (a, b) => a.length === b.length && a.every((part, i) => part === b[i]);
 
 export function tomlValue(text, key) {
-  return scanToml(text).entries.find((entry) => samePath(entry.path, key))?.value;
+  const doc = typeof text === 'string' ? scanToml(text) : text;
+  return doc.entries.find((entry) => samePath(entry.path, key))?.value;
 }
 
 export function tomlText(text, key) {

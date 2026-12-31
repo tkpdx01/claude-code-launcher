@@ -12,9 +12,17 @@ delete previewEnv.NO_COLOR;
 try {
   fs.mkdirSync(path.join(root, '.ccc/profiles'), { recursive: true });
   fs.mkdirSync(path.join(root, '.ccc/codex-profiles/c'), { recursive: true });
-  for (const name of ['cc', 'grok']) fs.writeFileSync(path.join(root, `.ccc/profiles/${name}.json`), JSON.stringify({ type: 'claude', apiKey: 'demo-only' }));
+  const examples = {
+    cc: { type: 'claude' },
+    ds: { type: 'deepseek', apiUrl: 'https://api.deepseek.com/anthropic', model: 'deepseek-flash' },
+    kimi: { type: 'claude', apiUrl: 'https://api.moonshot.cn/anthropic', model: 'kimi-k3.2-flash' },
+    local: { type: 'claude', apiUrl: 'http://localhost:11434', model: 'qwen3-coder' },
+  };
+  for (const [name, example] of Object.entries(examples)) {
+    fs.writeFileSync(path.join(root, `.ccc/profiles/${name}.json`), JSON.stringify({ ...example, apiKey: 'demo-only' }));
+  }
   fs.writeFileSync(path.join(root, '.ccc/codex-profiles/c/auth.json'), '{}');
-  fs.writeFileSync(path.join(root, '.ccc/default'), 'cc\n');
+  fs.writeFileSync(path.join(root, '.ccc/default'), 'ds\n');
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
     import os from 'node:os';
     import { PassThrough, Writable } from 'node:stream';
@@ -34,7 +42,7 @@ try {
     await import(${JSON.stringify(new URL('../index.js', import.meta.url).href)});
     await new Promise(setImmediate);
     original.write(JSON.stringify(writes.join('')));
-    stdin.emit('keypress', 'q', { name: 'q' });
+    stdin.emit('keypress', undefined, { name: 'escape' });
   `], { env: previewEnv, encoding: 'utf8', timeout: 10000 });
   if (result.status !== 0) throw new Error(result.stderr);
   frame = JSON.parse(result.stdout);
@@ -43,6 +51,7 @@ try {
 const xml = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const palette = { 30: '#17212e', 31: '#f28b92', 32: '#8bd8b0', 33: '#e7c786', 34: '#8cb9ed', 35: '#c5a9e7', 36: '#7edbc9', 37: '#e5edf5', 90: '#8998a9' };
 const items = [];
+const segments = new Intl.Segmenter('en', { granularity: 'grapheme' });
 let x = 0, y = 0, fg = '#dce6f0', bg = '', bold = false, dim = false, inverse = false;
 for (const token of frame.matchAll(/\x1b\[([\d;?]*)([A-Za-z])|([^\x1b]+)/g)) {
   if (token[2]) {
@@ -64,7 +73,7 @@ for (const token of frame.matchAll(/\x1b\[([\d;?]*)([A-Za-z])|([^\x1b]+)/g)) {
         i += 4;
       } else if (palette[code]) fg = palette[code];
     }
-  } else for (const { segment } of new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(token[3])) {
+  } else for (const { segment } of segments.segment(token[3])) {
     if (segment === '\n') { x = 0; y++; continue; }
     if (segment === '\r') { x = 0; continue; }
     const cells = width(segment);
@@ -77,7 +86,7 @@ for (const token of frame.matchAll(/\x1b\[([\d;?]*)([A-Za-z])|([^\x1b]+)/g)) {
   }
 }
 const height = 100 + y * 27;
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${height}" viewBox="0 0 900 ${height}" role="img" aria-label="CCC 2.6 profile picker with cc selected as default">
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${height}" viewBox="0 0 900 ${height}" role="img" aria-label="CCC profile picker with DeepSeek Flash selected">
 <rect width="900" height="${height}" rx="20" fill="#101923"/>
 <path d="M20 .5H880Q899.5 .5 899.5 20V${height - 20}Q899.5 ${height - 0.5} 880 ${height - 0.5}H20Q.5 ${height - 0.5} .5 ${height - 20}V20Q.5 .5 20 .5Z" fill="none" stroke="#2a394b"/>
 <circle cx="31" cy="27" r="5" fill="#ee7d84"/><circle cx="50" cy="27" r="5" fill="#e7c786"/><circle cx="69" cy="27" r="5" fill="#8bd8b0"/>

@@ -1,112 +1,101 @@
-import { typeTag, status, hint, fail } from '../ui.js';
+import { status, hint } from '../ui.js';
 import * as store from '../store.js';
 import { t } from '../i18n.js';
-import { input, select } from '../prompt.js';
-import { promptCodexModel } from '../models.js';
+import { input, select, interactive } from '../prompt.js';
+import { chooseModel, validateModel } from '../models.js';
 import { normalizeProfileName, validateProfileName } from '../profile-name.js';
 import { applyAnyRouterProfile, isAnyRouterUrl } from '../anyrouter.js';
-import { DEEPSEEK_BASE_URL, DEEPSEEK_MODELS, OPENAI_DEFAULT_BASE_URL } from '../providers.js';
-import { cyan, gray } from '../color.js';
+import { displayUrl, claudeEndpoint, withClaudeModel, OPENAI_DEFAULT_BASE_URL } from '../providers.js';
 import { selectProfile, inputApiKey } from './shared.js';
 
-const MANUAL_MODEL = '__manual__';
-
-function maskKey(key) {
-  return key ? '••••••••' : t('common.not_set');
+async function renameTarget(name) {
+  const next = normalizeProfileName(await input(t('common.profile_name'), name));
+  if (next === name) return name;
+  const valid = validateProfileName(next);
+  if (valid !== true) throw new Error(valid);
+  if (store.occupied(next)) throw new Error(t('edit.exists', { name: next }));
+  return next;
 }
 
-function showCurrent(name, type, fields) {
-  console.log(cyan(`\n${t('edit.current', { name, tag: typeTag(type) })}:`));
-  for (const [label, value] of fields) console.log(gray(`  ${label}: ${value}`));
-  console.log();
+export function editChoices() {
+  return ['model', 'key', 'url', 'rename'].map((value) => ({ name: t('edit.' + value), value }));
 }
 
-// Ask for a new name; returns it only when it differs from the current one
-// and is free, otherwise exits with the validation message.
-async function promptRename(currentName) {
-  const newName = normalizeProfileName(await input(t('common.profile_name'), currentName));
-  if (!newName || newName === currentName) return null;
-  const validation = validateProfileName(newName);
-  if (validation !== true) fail(validation);
-  if (store.anyProfileExists(newName).exists) fail(t('edit.exists', { name: newName }));
-  return newName;
-}
-
-function saveClaudeLike(currentName, newName, updated) {
-  if (newName) {
-    store.saveClaudeProfile(newName, updated);
-    if (store.getDefaultProfileName() === currentName) store.setDefaultProfile(newName);
-    store.deleteClaudeProfile(currentName);
-    status('success', t('edit.renamed', { name: newName }));
-  } else {
-    store.saveClaudeProfile(currentName, updated);
-    status('success', t('edit.updated', { name: currentName }));
+function changeClaudeCredentials(profile, url, apiKey) {
+  const updated = { ...profile, apiUrl: url, apiKey };
+  if (updated.env) {
+    const { ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, ...rest } = updated.env;
+    updated.env = rest;
   }
+  if (url !== claudeEndpoint(profile)) delete updated.auth;
+  if (isAnyRouterUrl(url) || isAnyRouterUrl(profile.apiUrl)) return applyAnyRouterProfile(updated);
+  return updated;
 }
 
-async function editCodex(name) {
-  const { apiKey: curKey, baseUrl: curUrl, model: curModel } = store.getCodexCredentials(name);
-  showCurrent(name, 'codex', [
-    ['Base URL', curUrl || t('common.not_set')],
-    ['OPENAI_API_KEY', maskKey(curKey)],
-    ['Model', curModel || t('common.default')],
-  ]);
-
-  const baseUrl = await input('Base URL:', curUrl || OPENAI_DEFAULT_BASE_URL);
-  const apiKey = await inputApiKey('OPENAI_API_KEY:', curKey);
-  const newName = await promptRename(name);
-  const model = await promptCodexModel(baseUrl, apiKey, curModel);
-
-  store.updateCodexProfile(name, apiKey, baseUrl, model);
-  if (newName) {
-    store.renameCodexProfile(name, newName);
-    status('success', t('edit.renamed', { name: newName }));
-  } else {
-    status('success', t('edit.updated', { name }));
+async function editModel(entry, supplied) {
+  // The direct Codex path only needs config.toml. Leave auth.json unopened.
+  if (entry.type === 'codex' && supplied) {
+    store.setCodexModel(entry.name, supplied);
+    return true;
   }
+  const { name, profile, preset, current, apiKey, url } = store.inspectProfile(entry);
+  const model = supplied ?? await chooseModel(preset, { current, apiKey, url });
+  if (model === current) return false;
+  if (entry.type === 'codex') store.setCodexModel(name, model);
+  else {
+    const updated = withClaudeModel(profile, model);
+    store.saveClaudeProfile(name, isAnyRouterUrl(url) ? applyAnyRouterProfile(updated) : updated);
+  }
+  return true;
 }
 
-async function editDeepseek(name) {
-  const existing = store.readClaudeProfile(name) || {};
-  const curKey = existing.apiKey || '';
-  const curModel = existing.model || '';
-  showCurrent(name, 'deepseek', [
-    ['API Key', maskKey(curKey)],
-    ['Model', curModel || t('common.default')],
-  ]);
-
-  const apiKey = await inputApiKey('DeepSeek API Key:', curKey);
-
-  const choices = [...DEEPSEEK_MODELS, { name: t('models.manual'), value: MANUAL_MODEL }];
-  if (curModel && !choices.some((m) => m.value === curModel)) choices.unshift({ name: curModel, value: curModel });
-  const defaultIdx = Math.max(0, choices.findIndex((m) => m.value === curModel));
-  let model = await select('Model:', choices, defaultIdx);
-  if (model === MANUAL_MODEL) model = await input(t('models.prompt'), curModel);
-
-  const newName = await promptRename(name);
-  saveClaudeLike(name, newName, { ...existing, apiUrl: DEEPSEEK_BASE_URL, apiKey, model, type: 'deepseek' });
+async function editCredentials(entry, field) {
+  const { name, type, profile, url, apiKey, current } = store.inspectProfile(entry);
+  const codex = type === 'codex';
+  // Keep the historical prompt order for scripts. Changing the endpoint
+  // requires a fresh key so the previous one cannot go to another service.
+  const legacy = field === 'legacy';
+  const editUrl = field === 'url' || (legacy && type !== 'deepseek');
+  const fallback = url || (codex ? OPENAI_DEFAULT_BASE_URL : '');
+  const nextUrl = editUrl ? await input(t('ui.endpoint'), fallback, displayUrl(fallback)) : url;
+  const changedUrl = nextUrl !== url;
+  const nextKey = field === 'key' || legacy || changedUrl
+    ? await inputApiKey(`API Key · ${displayUrl(nextUrl)}`, changedUrl ? '' : apiKey)
+    : apiKey;
+  const nextName = legacy ? await renameTarget(name) : name;
+  if (changedUrl || nextKey !== apiKey) {
+    if (codex && changedUrl) store.updateCodexProfile(name, nextKey, nextUrl, current);
+    else if (codex) store.setCodexApiKey(name, nextKey);
+    else store.saveClaudeProfile(name, changeClaudeCredentials(profile, nextUrl, nextKey));
+    if (isAnyRouterUrl(nextUrl)) hint(t('new.anyrouter_1m'));
+  }
+  return nextName;
 }
 
-async function editClaude(name) {
-  const existing = store.readClaudeProfile(name) || {};
-  const curKey = existing.apiKey || '';
-  const curUrl = existing.apiUrl || '';
-  showCurrent(name, 'claude', [
-    ['ANTHROPIC_BASE_URL', curUrl || t('common.not_set')],
-    ['ANTHROPIC_AUTH_TOKEN', maskKey(curKey)],
-  ]);
+export async function editCommand(args, { field } = {}) {
+  if (args.length > 3 || (args.length > 1 && args[1] !== '--model')) throw new Error(t('edit.usage'));
+  if (args[1] === '--model') field = 'model';
+  const supplied = args.length === 3 ? validateModel(args[2]) : undefined;
+  if (field === 'model' && supplied === undefined && !interactive()) throw new Error(t('edit.usage'));
 
-  const apiUrl = await input('ANTHROPIC_BASE_URL:', curUrl);
-  const apiKey = await inputApiKey('ANTHROPIC_AUTH_TOKEN:', curKey);
-  const newName = await promptRename(name);
+  const entry = await selectProfile(args, 'pick.edit');
+  const { name, type } = entry;
+  field ??= interactive()
+    ? await select(name, editChoices(), 0, { back: true, compact: true, hint: t('ui.choose'), typeAll: true })
+    : 'legacy';
 
-  saveClaudeLike(name, newName, applyAnyRouterProfile({ ...existing, apiUrl, apiKey }));
-  if (isAnyRouterUrl(apiUrl)) hint(t('new.anyrouter_1m'));
-}
+  let nextName = name;
+  if (field === 'model') {
+    if (!await editModel(entry, supplied)) return { name };
+  } else if (field === 'rename') {
+    nextName = await renameTarget(name);
+    if (nextName === name) return { name };
+  } else nextName = await editCredentials(entry, field);
 
-export async function editCommand(args) {
-  const profileInfo = await selectProfile(args, 'pick.edit');
-  if (profileInfo.type === 'codex') return editCodex(profileInfo.name);
-  if (profileInfo.type === 'deepseek') return editDeepseek(profileInfo.name);
-  return editClaude(profileInfo.name);
+  if (nextName !== name) {
+    if (type === 'codex') store.renameCodexProfile(name, nextName);
+    else store.renameClaudeProfile(name, nextName);
+  }
+  status('success', t(nextName === name ? 'edit.updated' : 'edit.renamed', { name: nextName }));
+  return { name: nextName };
 }

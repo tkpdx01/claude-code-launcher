@@ -29,13 +29,13 @@ try {
   const home = path.join(temp, 'home');
   fs.mkdirSync(path.join(home, '.ccc/profiles'), { recursive: true });
   fs.writeFileSync(path.join(home, '.ccc/profiles/demo.json'), JSON.stringify({ apiKey: 'test-key' }));
-  const cli = (args) => {
+  const cli = (args, input = '') => {
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
       import os from 'node:os';
       os.homedir = () => process.env.CCC_PACKAGE_HOME;
       process.argv = [process.execPath, 'ccc', ...${JSON.stringify(args)}];
       await import(${JSON.stringify(pathToFileURL(entry).href)});
-    `], { env: { ...process.env, CCC_PACKAGE_HOME: home }, encoding: 'utf8', input: '', timeout: 10000 });
+    `], { env: { ...process.env, CCC_PACKAGE_HOME: home }, encoding: 'utf8', input, timeout: 10000 });
     assert.equal(result.status, 0, result.stderr || result.error?.message);
     return result.stdout;
   };
@@ -45,6 +45,20 @@ try {
   cli(['default', 'demo']);
   assert.equal(cli(['default']).trim(), 'demo');
   assert.match(cli(['cleanup', '--keep', 'demo']), /Nothing to clean/);
+  assert.match(cli(['new', '--list']), /deepseek-flash/);
+  const created = cli(['new', '--preset', 'deepseek'], 'test-credential\n');
+  assert.doesNotMatch(created, /test-credential/);
+  const ds = path.join(home, '.ccc/profiles/ds.json');
+  const profile = JSON.parse(fs.readFileSync(ds, 'utf8'));
+  assert.equal(profile.apiKey, 'test-credential');
+  assert.equal(profile.apiUrl, 'https://api.deepseek.com/anthropic');
+  assert.equal(profile.model, 'deepseek-flash');
+  assert.match(cli(['list']), /ds.*DeepSeek.*deepseek-flash/);
+  cli(['edit', 'ds', '--model', 'deepseek-v4-pro']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(ds, 'utf8')), { ...profile, model: 'deepseek-v4-pro' });
+  const shown = cli(['show', 'ds']);
+  assert.match(shown, /deepseek-v4-pro/);
+  assert.doesNotMatch(shown, /test-credential/);
   console.log(`Package verified: ${packed.size} bytes compressed, ${packed.unpackedSize} bytes installed, zero runtime dependencies.`);
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });

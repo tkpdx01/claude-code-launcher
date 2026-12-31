@@ -8,13 +8,13 @@ function commands(rows) {
       console.log(`  ${cyan(command)}`);
       console.log(`    ${clip(gray(description), columns() - 2)}`);
     } else {
-      console.log(`  ${pad(cyan(command), 29)}${description}`);
+      console.log(`  ${pad(cyan(command), 31)}${description}`);
     }
   }
 }
 
 export function helpCommand() {
-  console.log('\n' + panel([gray('Claude Code · Codex · DeepSeek')], { title: `${cyan('◆')} ${bold('CCC')} / ${t('ui.workspace')}` }));
+  console.log('\n' + panel([gray('Claude Code · Codex')], { title: `${cyan('◆')} ${bold('CCC')} / ${t('ui.workspace')}` }));
   section(t('help.interactive'));
   commands([['ccc', t('help.interactive.ccc')]]);
   section(t('help.quick'));
@@ -28,6 +28,9 @@ export function helpCommand() {
   commands([
     ['ccc list, ls', t('help.cmd.list')],
     ['ccc new [name]', t('help.cmd.new')],
+    ['ccc new --list', t('help.cmd.presets')],
+    ['ccc new ds --preset deepseek', t('help.cmd.preset')],
+    ['ccc edit ds --model <id>', t('help.cmd.model')],
     ['ccc edit [profile]', t('help.cmd.edit')],
     ['ccc show [profile]', t('help.cmd.show')],
     ['ccc apply [profile]', t('help.cmd.apply')],

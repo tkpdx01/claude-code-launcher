@@ -8,7 +8,7 @@ import { mergeCodexConfig } from '../codex-config.js';
 import { writeWithBackup } from '../recovery.js';
 import { tomlText, setTomlValue } from '../toml.js';
 import { confirm } from '../prompt.js';
-import { status, fail } from '../ui.js';
+import { status } from '../ui.js';
 import { selectProfile, cancel } from './shared.js';
 
 export async function applyCommand(args) {
@@ -27,7 +27,7 @@ export async function applyCommand(args) {
 
 function applyClaude(name) {
   const profile = store.readClaudeProfile(name);
-  if (!profile) fail(t('apply.failed'));
+  if (!profile) throw new Error(t('apply.failed'));
 
   if (!profile.apiKey) {
     throw new Error(t('common.apikey_required'));
@@ -42,7 +42,7 @@ function applyClaude(name) {
 
 function applyCodex(name) {
   const profile = store.readCodexProfile(name);
-  if (!profile) fail(t('apply.failed'));
+  if (!profile) throw new Error(t('apply.failed'));
 
   const configPath = path.join(CODEX_HOME_PATH, 'config.toml');
   let current = '';

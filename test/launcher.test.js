@@ -381,3 +381,25 @@ test('JSON Codex profiles launch Codex and are not sent to Claude', (t) => {
   assert.equal(fs.existsSync(path.join(f.home, '.ccc/profiles/krill.json')), false);
   assert.equal(fs.existsSync(path.join(f.home, '.ccc/codex-profiles/krill/auth.json')), true);
 });
+
+test('new DeepSeek preset routes all model roles and keeps private prompts out of launch notices', (t) => {
+  const f = fixture(t);
+  f.fakeCli('claude', captureClaude);
+  const created = f.run([cliPath, 'new', 'ds', '--preset', 'deepseek'], 'sample-key\n');
+  assert.equal(created.status, 0, created.stderr);
+  const result = f.run([cliPath, 'ds', '--', '-p', 'private prompt content'], undefined,
+    { ANTHROPIC_API_KEY: 'other-credential', ANTHROPIC_DEFAULT_OPUS_MODEL: 'other-model' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stderr, /private prompt content|sample-key|other-credential/);
+  const launched = captured(f);
+  assert.deepEqual(launched.args.slice(2), ['-p', 'private prompt content']);
+  for (const env of [launched.env, launched.settings.env]) {
+    assert.equal(env.ANTHROPIC_BASE_URL, 'https://api.deepseek.com/anthropic');
+    assert.equal(env.ANTHROPIC_API_KEY, '');
+    assert.equal(env.ANTHROPIC_AUTH_TOKEN, 'sample-key');
+    for (const key of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL',
+      'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL']) {
+      assert.equal(env[key], 'deepseek-flash');
+    }
+  }
+});

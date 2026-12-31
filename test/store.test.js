@@ -204,3 +204,60 @@ test('unknown profiles print the hint and exit without launching', (t) => {
   assert.match(result.stderr, /missing/);
   assert.match(result.stderr, /ccc list/);
 });
+
+test('named show, edit, cancelled apply, and misses never enumerate unrelated profiles', (t) => {
+  const f = fixture(t);
+  seed(f, 40);
+  const { output } = f.measure(`
+    import { showCommand } from './src/commands/show.js';
+    import { editCommand } from './src/commands/edit.js';
+    import { applyCommand } from './src/commands/apply.js';
+    import { getLang } from './src/i18n.js';
+    getLang();
+    const log = console.log, write = process.stdout.write;
+    console.log = process.stdout.write = () => true;
+    reset();
+    await showCommand(['deep']);
+    output.show = { ...counts };
+    reset();
+    await editCommand(['deep', '--model', 'deepseek-flash']);
+    output.edit = { ...counts };
+    reset();
+    await applyCommand(['deep']);
+    output.apply = { ...counts };
+    reset();
+    store.resolveEntry('not-in-the-catalog');
+    output.miss = { ...counts };
+    console.log = log; process.stdout.write = write;
+  `);
+  for (const result of Object.values(output)) {
+    assert.equal(result.readdirSync, 0);
+    assert.equal(result.readFileSync, 1);
+  }
+});
+
+test('listing models and providers never leaks profile keys or aborts on a broken neighbor', (t) => {
+  const f = fixture(t);
+  f.write('.ccc/profiles/plain.json', { apiKey: 'secret-never-expose', apiUrl: 'https://host.test/?key=secret-never-expose', model: 'my-model' });
+  f.write('.ccc/codex-profiles/broken/auth.json', { OPENAI_API_KEY: 'secret-never-expose' });
+  f.write('.ccc/codex-profiles/broken/config.toml', 'model = "unfinished');
+  const { output } = f.measure('output.rows = store.getProfileSummaries()');
+  assert.doesNotMatch(JSON.stringify(output), /secret-never-expose/);
+  assert.equal(output.rows.find((row) => row.name === 'broken').invalid, true);
+  assert.equal(output.rows.find((row) => row.name === 'plain').model, 'my-model');
+  assert.equal(output.rows.length, 2);
+});
+
+test('a slim Codex profile is archived intact when it is replaced with DeepSeek', (t) => {
+  const f = fixture(t);
+  const old = { type: 'codex', model: 'prior-model', apiKey: 'prior-key' };
+  f.write('.ccc/profiles/demo.json', old);
+  f.write('.ccc/default', 'demo\n');
+  const result = f.run([cliPath, 'new', 'demo', '--preset', 'deepseek'], 'y\nreplacement\n');
+  assert.equal(result.status, 0, result.stderr);
+  const recovery = path.join(f.home, '.ccc/recovery');
+  const [id] = fs.readdirSync(recovery);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(recovery, id, '0'))), old);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.home, '.ccc/profiles/demo.json'))).model, 'deepseek-flash');
+  assert.equal(fs.readFileSync(path.join(f.home, '.ccc/default'), 'utf8'), 'demo\n');
+});

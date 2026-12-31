@@ -6,16 +6,36 @@ on:
       - 'v*'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           registry-url: https://registry.npmjs.org/
+
+      - name: Check tag and registry version
+        id: registry
+        run: |
+          node --input-type=module <<'NODE' >> "$GITHUB_OUTPUT"
+          import { readFileSync } from 'node:fs';
+          const { name, version } = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== 'v' + version) {
+            throw new Error('Release tag does not match package.json');
+          }
+          const url = 'https://registry.npmjs.org/' + name.replace('/', '%2f') + '/' + encodeURIComponent(version);
+          const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+          if (![200, 404].includes(response.status)) throw new Error('npm registry HTTP ' + response.status);
+          console.log('published=' + response.ok);
+          NODE
 
       - name: Install locked dependencies
         run: npm ci
@@ -23,10 +43,19 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Verify published package
+      - name: Verify package
         run: npm run test:package
 
       - name: Publish to npm
+        if: steps.registry.outputs.published == 'false'
         run: npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Compare registry files with the tested build
+        run: |
+          version=$(node -p "require('./package.json').version")
+          npm install --prefix "$RUNNER_TEMP/registry" --ignore-scripts --no-audit --no-fund "@tkpdx01/ccc@$version"
+          for file in dist/ccc.js package.json README.md; do
+            cmp "$file" "$RUNNER_TEMP/registry/node_modules/@tkpdx01/ccc/$file"
+          done

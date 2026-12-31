@@ -33,9 +33,8 @@ function deepMerge(target, source) {
   return target;
 }
 
-export function mergeClaudeSettings(main, profile, { clearModelOverrides = true } = {}) {
+export function mergeClaudeSettings(main, profile, { clearModelOverrides = true, profileEnv = getClaudeProfileEnv(profile) } = {}) {
   const settings = deepMerge(deepMerge({}, main), profile.settings);
-  const profileEnv = getClaudeProfileEnv(profile);
   settings.env = { ...(isObject(settings.env) ? settings.env : {}), ...profileEnv };
 
   for (const key of Object.keys(settings.env)) {
